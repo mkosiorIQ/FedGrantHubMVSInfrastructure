@@ -1,0 +1,18 @@
+# Terragrunt cache
+.terragrunt-cache/
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.backup
+*.tfplan
+
+# Secrets
+*.pem
+*.key
+secrets/
+.aws/
+
+# OS
+.DS_Store
+Thumbs.db
