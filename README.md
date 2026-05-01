@@ -177,6 +177,80 @@ We will use the Official AWS VPC Module for simplicity.
   terragrunt init
   terragrunt apply
 
+- live\iq-dev\us-east-2\core\iam\pod-identity-roles
+  In this project, IAM (Identity and Access Management) refers to AWS IAM —
+  the access control system that governs what AWS resources
+  can be accessed and by whom. Here's how it's used:
+
+   Key IAM Patterns in This Project
+   1. EKS Pod Identity (the primary pattern)
+      Kubernetes pods authenticate to AWS services without
+      long-lived credentials. A service account is bound to
+      an IAM role, and the pod uses it automatically.
+      Defined in catalog/modules/terraform-eks-pod-identity/.
+   2. IAM Roles for Services
+      - AWS Load Balancer Controller — role with permissions
+        to manage ALBs/NLBs (terraform-helm-aws-lbc/)
+      - ArgoCD — cross-cluster access role (terraform-eks-argocd-access/)
+      - GitHub Actions — assumes roles via OIDC
+        so no static AWS credentials are stored in GitHub
+   3. Secret Access Control
+      IAM policies restrict which roles can read secrets
+      from AWS Secrets Manager —
+      used for database credentials and Cognito pool configs.
+   4. Centralized Role Management
+      Pod identity roles are defined once in
+      core/iam/pod-identity-roles/ and shared across dev/test environments.
+
+- live\iq-dev\us-east-2\core\ecr
+  This project deploys all ECR (Elastic Container Registry)
+  infrastructure under the ecr/ directory.
+  That translates to creating two AWS container image registries.
+  | Repository | Purpose |
+  |----------------|-------------|
+  | **fedgranthubcloud/web** | Stores Docker images for the frontend |
+
+  A few notable things about how the repos are configured:
+
+    - KMS encryption — images at rest are encrypted with a KMS key
+    - Immutable tags — once you push an image with a tag (e.g. v1.2.3),
+      you can't overwrite it — prevents accidental or malicious tag stomping.
+      Tags matching cache* are excluded from this rule so Docker
+      layer caching still works.
+    - No access ARNs by default — access is locked down;
+      only explicitly granted roles (like GitHub Actions via OIDC) can push images
+
+
+- live\iq-dev\us-east-2\core\iam\github-oidc
+  GitHub OIDC is a passwordless authentication bridge
+  between GitHub Actions and AWS. It's split across two stacks —
+  github-oidc sets up the trust, github-iam defines what that trust can do.
+    - github-oidc/ — tells AWS to trust GitHub as an identity provider.
+      AWS will accept tokens issued by https://token.actions.githubusercontent.com
+      (GitHub's token service) as valid proof of identity.
+      This is a one-time setup per AWS account.
+    - github-iam/ — creates the GitHubECRPushRole IAM role
+      that a GitHub Actions workflow can assume. It's restricted to:
+        * Only the mkosiorIQ/fedgranthub-application (via oidc_wildcard_subjects)
+        * Only ECR push operations (upload layers, put image, get auth token)
+
+  The flow at CI time is:
+    GitHub Actions job runs
+    → GitHub issues a short-lived OIDC token (proves "I am mkosiorIQ/fedgranthub-application")
+    → AWS verifies the token against the trusted OIDC provider
+    → AWS hands back temporary credentials for GitHubECRPushRole
+    → Job uses those credentials to docker push to fedgranthubcloud/web ECR
+
+  The key benefit: no AWS credentials stored in GitHub Secrets.
+  There's nothing to rotate, leak, or accidentally commit.
+  The token is only valid for the duration of that one job run.
+
+
+- live\iq-dev\us-east-2\core\iam\github-iam
+  So github-oidc establishes the trust with GitHub,
+  and github-iam is where you define the actual permissions that trust unlocks.
+  They're separate because the OIDC provider is account-wide (created once),
+  while IAM roles can be added/changed without touching the provider.
 
 
 
@@ -232,10 +306,32 @@ We will use the Official AWS VPC Module for simplicity.
 
   terragrunt destroy -> To undo it
 
+9. C:\Projects\Bench\DevOps\FedGrantHubMVSInfrastructure\live\iq-dev\us-east-2\core\iam\pod-identity-roles
+  terragrunt init
+  terragrunt apply
+
+  terragrunt destroy -> To undo it
+
+10. C:\Projects\Bench\DevOps\FedGrantHubMVSInfrastructure\live\iq-dev\us-east-2\core\ecr
+  terragrunt init
+  terragrunt apply
+
+  terragrunt destroy -> To undo it
+
+11. C:\Projects\Bench\DevOps\FedGrantHubMVSInfrastructure\live\iq-dev\us-east-2\core\github-oidc
+  terragrunt init
+  terragrunt apply
+
+  terragrunt destroy -> To undo it
+
+12. C:\Projects\Bench\DevOps\FedGrantHubMVSInfrastructure\live\iq-dev\us-east-2\core\github-iam
+  terragrunt init
+  terragrunt apply
+
+  terragrunt destroy -> To undo it
 
 
-
-10. cd C:\Projects\Bench\DevOps\FedGrantHubMVSInfrastructure\live\iq-dev\us-east-2\core
+13. cd C:\Projects\Bench\DevOps\FedGrantHubMVSInfrastructure\live\iq-dev\us-east-2\core
   cd bootstrap
     terragrunt init
     terragrunt apply
@@ -243,6 +339,16 @@ We will use the Official AWS VPC Module for simplicity.
   terragrunt run --all init      # To init all modules (Terragrunt v0.50+ syntax)
   terragrunt run --all plan
   terragrunt run --all apply     # To apply all modules
+    or
+  terragrunt run-all apply --terragrunt-working-dir vpc
+  terragrunt run-all apply --terragrunt-working-dir vpc/security-groups
+  terragrunt run-all apply --terragrunt-working-dir transit-gateway
+  terragrunt run-all apply --terragrunt-working-dir vpn
+  terragrunt run-all apply --terragrunt-working-dir dns-public
+  terragrunt run-all apply --terragrunt-working-dir iam/pod-identity-roles
+  terragrunt run-all apply --terragrunt-working-dir ecr
+  terragrunt run-all apply --terragrunt-working-dir github-oidc
+  terragrunt run-all apply --terragrunt-working-dir github-iam
 
   terragrunt run --all destroy   # To destroy all modules
 
